@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Easing, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { DAILY_ALLOWANCE, DayRow } from '../budget';
+import { DayRow } from '../budget';
 import { C } from '../theme';
 
 const BAR_W = 14;
@@ -9,7 +9,7 @@ const GAP = 10;
 const MAX_H = 110;
 const LABEL_H = 22;
 
-type Props = { rows: DayRow[]; daysInMonth: number; onSelect: (row: DayRow) => void };
+type Props = { rows: DayRow[]; daysInMonth: number; allowance: number; onSelect: (row: DayRow) => void };
 
 function Bar({ row, day, isToday, height, delay, onPress }: {
   row?: DayRow;
@@ -24,11 +24,11 @@ function Bar({ row, day, isToday, height, delay, onPress }: {
     Animated.timing(h, { toValue: height, duration: 600, delay, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
   }, [height, delay, h]);
 
-  const color = !row ? C.line : !row.logged ? C.pending : row.spent > DAILY_ALLOWANCE ? C.bad : C.good;
+  const color = !row || (!row.logged && row.allowance === 0) ? C.line : !row.logged ? C.pending : row.spent > row.allowance ? C.bad : C.good;
 
   return (
     <Pressable
-      disabled={!row}
+      disabled={!row || row.allowance === 0}
       onPress={() => {
         Haptics.selectionAsync().catch(() => {});
         onPress?.();
@@ -46,11 +46,11 @@ function Bar({ row, day, isToday, height, delay, onPress }: {
   );
 }
 
-export default function MonthBars({ rows, daysInMonth, onSelect }: Props) {
+export default function MonthBars({ rows, daysInMonth, allowance, onSelect }: Props) {
   const scroll = useRef<ScrollViewInstance>(null);
-  const maxSpent = Math.max(DAILY_ALLOWANCE * 1.3, ...rows.map((r) => r.spent));
+  const maxSpent = Math.max(allowance * 1.3, ...rows.map((r) => r.spent), ...rows.map((r) => r.allowance * 1.3));
   const scaleH = (v: number) => Math.max(4, (v / maxSpent) * MAX_H);
-  const lineY = (DAILY_ALLOWANCE / maxSpent) * MAX_H;
+  const lineY = (allowance / maxSpent) * MAX_H;
   const todayIdx = rows.length - 1;
 
   return (

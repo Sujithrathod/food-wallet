@@ -8,7 +8,8 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.foodwallet.daily250"
+      "bundleIdentifier": "com.foodwallet.daily250",
+      "buildNumber": "1"
     },
     "android": {
       "adaptiveIcon": {
@@ -18,7 +19,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.foodwallet.daily250"
+      "package": "com.foodwallet.daily250",
+      "versionCode": 1
     },
     "web": {
       "favicon": "./assets/favicon.png"

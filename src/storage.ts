@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Entries } from './budget';
+import type { AllowancePlan, Entries } from './budget';
 
 const KEY = 'daily250.entries.v1';
 const META_KEY = 'daily250.meta.v1';
@@ -22,6 +22,8 @@ export type Meta = {
   since?: string;
   /** Last daily popup shown, as "<day asked about>@<day shown>", so it pops once a day. */
   lastPopup?: string;
+  /** The user's daily amount and when each change started. Missing until first set. */
+  plan?: AllowancePlan;
 };
 
 export async function loadMeta(): Promise<Meta> {

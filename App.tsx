@@ -4,7 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 
-import { DAILY_ALLOWANCE, DayRow, Entries, dateKey, formatINR, summarize } from './src/budget';
+import { AllowancePlan, DAILY_ALLOWANCE, DayRow, Entries, dateKey, formatINR, setAllowanceFrom, summarize } from './src/budget';
 import { Meta, loadEntries, loadMeta, saveEntries, saveMeta } from './src/storage';
 import { ENTER_ACTION_ID, isPastReminderTime, notificationsSupported, setupDailyReminder } from './src/reminder';
 import { C, ND, card } from './src/theme';
@@ -12,6 +12,7 @@ import AnimatedAmount from './src/components/AnimatedAmount';
 import StatTile from './src/components/StatTile';
 import MonthBars from './src/components/MonthBars';
 import SpendSheet from './src/components/SpendSheet';
+import BudgetSheet from './src/components/BudgetSheet';
 import PressableScale from './src/components/PressableScale';
 
 export default function App() {
@@ -37,6 +38,10 @@ function Home() {
   const toastAnim = useRef(new Animated.Value(0)).current;
   const progress = useRef(new Animated.Value(0)).current;
   const meta = useRef<Meta>({});
+  const [plan, setPlan] = useState<AllowancePlan>([]);
+  const planRef = useRef<AllowancePlan>([]);
+  const [budgetOpen, setBudgetOpen] = useState(false);
+  const firstRun = loaded && !meta.current.plan;
 
   // ---- Load data + keep "now" fresh (handles midnight & month change) ----
   useEffect(() => {
@@ -44,6 +49,9 @@ function Home() {
       entriesRef.current = e;
       meta.current = m.since ? m : { ...m, since: dateKey(new Date()) };
       if (!m.since) saveMeta(meta.current);
+      planRef.current = m.plan ?? [];
+      setPlan(planRef.current);
+      if (!m.plan) setBudgetOpen(true); // first launch: ask for the daily amount
       setEntries(e);
       setLoaded(true);
     });
@@ -55,7 +63,7 @@ function Home() {
     };
   }, []);
 
-  const summary = useMemo(() => summarize(entries, now), [entries, now]);
+  const summary = useMemo(() => summarize(entries, now, plan, meta.current.since), [entries, now, plan]);
   const { today } = summary;
 
   const showToast = useCallback(
@@ -71,6 +79,21 @@ function Home() {
     [toastAnim],
   );
 
+  /** Change the daily amount from today onwards (or for everything on first launch). */
+  const saveAllowance = useCallback(
+    (amount: number) => {
+      const wasFirstRun = !meta.current.plan;
+      const next = setAllowanceFrom(planRef.current, dateKey(new Date()), amount);
+      planRef.current = next;
+      setPlan(next);
+      meta.current = { ...meta.current, plan: next };
+      saveMeta(meta.current);
+      setBudgetOpen(false);
+      showToast(wasFirstRun ? `All set: ${formatINR(amount)} every day` : `Daily budget is now ${formatINR(amount)}`);
+    },
+    [showToast],
+  );
+
   /** Store the spend for one day and say what it does to the next day. */
   const saveSpend = useCallback(
     (key: string, amount: number) => {
@@ -79,7 +102,7 @@ function Home() {
       setEntries(next);
       saveEntries(next);
 
-      const s = summarize(next, keyToDate(key));
+      const s = summarize(next, keyToDate(key), planRef.current, meta.current.since);
       const left = s.today.closing;
       showToast(
         left < 0
@@ -132,7 +155,7 @@ function Home() {
   // it asks about yesterday. Each popup shows at most once per day.
   const yesterdayKey = useMemo(() => dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)), [now]);
   useEffect(() => {
-    if (!loaded || sheetKey) return;
+    if (!loaded || sheetKey || budgetOpen || !meta.current.plan) return;
     const since = meta.current.since ?? today.key;
     let target: string | null = null;
     if (isPastReminderTime(now) && !today.logged) target = today.key;
@@ -149,14 +172,14 @@ function Home() {
     meta.current = { ...meta.current, lastPopup: stamp };
     saveMeta(meta.current);
     setSheetKey(target);
-  }, [loaded, now, today, sheetKey, entries, yesterdayKey]);
+  }, [loaded, now, today, sheetKey, entries, yesterdayKey, budgetOpen, plan]);
 
   // ---- Sheet data (works for any day, including last month's last day) ----
   const sheet = useMemo(() => {
     if (!sheetKey) return null;
-    const s = summarize(entries, keyToDate(sheetKey));
-    return { row: s.today, isLast: s.tomorrowIsNewMonth };
-  }, [sheetKey, entries]);
+    const s = summarize(entries, keyToDate(sheetKey), plan, meta.current.since);
+    return { row: s.today, isLast: s.tomorrowIsNewMonth, nextAllowance: s.tomorrowAllowance };
+  }, [sheetKey, entries, plan]);
 
   const over = today.closing < 0;
   const spentPct = today.available > 0 ? Math.min(1, today.spent / today.available) : 1;
@@ -180,9 +203,10 @@ function Home() {
             <Text style={styles.dateLine}>{dateLine}</Text>
             <Text style={styles.title}>Food budget</Text>
           </View>
-          <View style={styles.pill}>
-            <Text style={styles.pillText}>{formatINR(DAILY_ALLOWANCE)}/day</Text>
-          </View>
+          <PressableScale onPress={() => setBudgetOpen(true)} style={styles.pill}>
+            <Text style={styles.pillText}>{formatINR(today.allowance)}/day</Text>
+            <Text style={styles.pillEdit}>Edit</Text>
+          </PressableScale>
         </View>
 
         {/* Balance card */}
@@ -217,14 +241,14 @@ function Home() {
           <StatTile
             label="Carried in"
             value={today.carryIn}
-            hint={today.day === 1 ? 'New month' : 'From yesterday'}
+            hint={today.day === 1 ? 'New month' : today.key === meta.current.since ? 'First day' : 'From yesterday'}
             tone={today.carryIn < 0 ? 'bad' : today.carryIn > 0 ? 'good' : 'neutral'}
           />
           <StatTile
             label="Next day"
             value={summary.tomorrowAvailable}
             hint={summary.tomorrowIsNewMonth ? 'Month resets' : 'If nothing changes'}
-            tone={summary.tomorrowAvailable < DAILY_ALLOWANCE ? 'bad' : 'neutral'}
+            tone={summary.tomorrowAvailable < summary.tomorrowAllowance ? 'bad' : 'neutral'}
           />
         </View>
 
@@ -234,9 +258,9 @@ function Home() {
             <Text style={styles.sectionTitle}>{summary.monthLabel}</Text>
             <Text style={styles.sectionHint}>Tap a day to edit</Text>
           </View>
-          <MonthBars rows={summary.rows} daysInMonth={summary.daysInMonth} onSelect={(r: DayRow) => setSheetKey(r.key)} />
+          <MonthBars rows={summary.rows} daysInMonth={summary.daysInMonth} allowance={today.allowance} onSelect={(r: DayRow) => setSheetKey(r.key)} />
           <View style={styles.legend}>
-            <Legend color={C.good} text={`Within ${formatINR(DAILY_ALLOWANCE)}`} />
+            <Legend color={C.good} text="Within daily budget" />
             <Legend color={C.bad} text="Over" />
             <Legend color={C.pending} text="Not logged" />
           </View>
@@ -296,11 +320,20 @@ function Home() {
               : 'Edit this day'
         }
         isLastDayOfMonth={!!sheet?.isLast}
+        nextAllowance={sheet?.nextAllowance ?? today.allowance}
         onClose={() => setSheetKey(null)}
         onSave={(amount) => {
           if (sheetKey) saveSpend(sheetKey, amount);
           setSheetKey(null);
         }}
+      />
+
+      <BudgetSheet
+        visible={budgetOpen}
+        current={planRef.current.length ? today.allowance : DAILY_ALLOWANCE}
+        firstRun={firstRun}
+        onClose={() => setBudgetOpen(false)}
+        onSave={saveAllowance}
       />
     </View>
   );
@@ -329,8 +362,9 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-end' },
   dateLine: { color: C.sub, fontSize: 14 },
   title: { color: C.text, fontSize: 28, fontWeight: '700', letterSpacing: -0.6, marginTop: 2 },
-  pill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line },
   pillText: { color: C.text, fontSize: 13, fontWeight: '600' },
+  pillEdit: { color: C.good, fontSize: 13, fontWeight: '600' },
 
   hero: { marginTop: 20, backgroundColor: C.ink, borderRadius: 24, padding: 22 },
   heroLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 14 },
