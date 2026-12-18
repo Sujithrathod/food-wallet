@@ -50,6 +50,15 @@ export default function BudgetSheet({ visible, current, firstRun, onClose, onSav
             <Text style={[styles.chipText, amount === p && { color: '#fff' }]}>₹{p}</Text>
           </PressableScale>
         ))}
+        {/* Custom: clears the amount so the user types their own on the keypad. */}
+        <PressableScale
+          onPress={() => setText('')}
+          style={[styles.chip, !PRESETS.includes(amount) && { backgroundColor: C.ink, borderColor: C.ink }]}
+        >
+          <Text style={[styles.chipText, !PRESETS.includes(amount) && { color: '#fff' }]}>
+            {PRESETS.includes(amount) || !valid ? '+' : `+ ₹${amount}`}
+          </Text>
+        </PressableScale>
       </View>
 
       <Text style={{ color: C.sub, fontSize: 13, textAlign: 'center', marginTop: 14, lineHeight: 18 }}>
