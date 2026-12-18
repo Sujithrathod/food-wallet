@@ -33,6 +33,12 @@
           "color": "#15141A"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "3961428e-4043-45a2-b875-9bbf98580ad3"
+      }
+    },
+    "owner": "spideyam"
   }
 }
